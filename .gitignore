@@ -38,3 +38,10 @@ res.txt
 
 *old_scripts/
 *ref/
+# edge pipeline
+/cache/
+/runs/
+/third_party/
+/deploy/
+/nnunet_data/
+/results/

@@ -30,7 +30,8 @@ class KvasirSegmentation(Dataset):
         self.data_limit = data_limit
         
         # kvasir dataset structure
-        self.sub_dirs = ['kvasir-seg', 'kvasir-sessile']
+        # kvasir-sessile (196 imgs) is a subset of kvasir-seg -> using both leaks test images into train
+        self.sub_dirs = ['kvasir-seg']
         
         all_items = []
         for sub_dir in self.sub_dirs:
