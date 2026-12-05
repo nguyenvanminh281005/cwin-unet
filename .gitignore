@@ -1,0 +1,40 @@
+/search_exp
+.idea
+
+/logs
+/eval
+/ablation_analysis
+/fig
+
+*__pycache__
+token.txt
+/models
+*.env
+*.fuse_hidden0005852700000006
+*per
+/architecture_reports
+/feature_map_visualizations
+/results
+*inference_results
+*compare_outputs*
+check.sh
+# CLAUDE.md
+# compare_cwin_swin_error_maps.py
+hihi.sh
+os
+# search_strategy_hien_tai.md
+acdc_dice*
+chaos/
+covid/
+cvc/
+paper/
+*.fuse*
+/data/
+fix.md
+/cwin-unet
+res.txt
+.python-version
+# /.github
+
+*old_scripts/
+*ref/
