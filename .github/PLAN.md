@@ -54,9 +54,35 @@ Dice-latency đo thật** trên thiết bị thật.
 - [x] Export và PTQ: ONNX FP32, ORT INT8 (QDQ, per-channel), OpenVINO FP32/FP16/INT8 (NNCF), LiteRT FP32/INT8 (PT2E).
 - [x] Inference server/client, split computing với feature INT8 + zlib, projection theo 6 hồ sơ mạng, `tc netem`.
 
-**Quan sát ban đầu (smoke test, chưa phải số cuối):**
-- EGE-UNet (0.07 GMACs) sau ORT-INT8 **chậm gấp đôi** FP32 trên Ryzen: model quá nhỏ và nhiều op không quantize
-  được, nên overhead Q/DQ lấn át. Đây là bằng chứng ban đầu cho RQ1/RQ2.
+- [x] Benchmark trên PC này (Ryzen 9 9900X, 1/4/24 luồng, 504 cấu hình): `results/bench_ryzen9900x.jsonl`,
+  bảng + Pareto trong `results/REPORT.md` (`bash scripts/bench_local.sh`, rồi `python -m edgeseg.report`).
+- [x] Bundle cho thiết bị: `deploy/bundle_kvasir.tar.gz` (~1 GB, gồm cả nnU-Net ONNX và split heads/tails).
+
+**Kết quả baseline (test, mean per-image Dice; độ trễ p50 1 luồng trên Ryzen 9900X):**
+
+| model | GMACs | Kvasir | CVC | ISIC2018 | ms (biến thể nhanh nhất) |
+|---|---|---|---|---|---|
+| smp_mbv2 | 1.38 | **0.909** | 0.842 | 0.899 | 3.7 (OV INT8) |
+| smp_mnv4s | 1.20 | 0.895 | **0.885** | 0.893 | 2.9 (OV INT8) |
+| smp_r34 | 7.81 | 0.899 | 0.880 | 0.894 | 13.1 (OV INT8) |
+| unet32 / unet16 / unet8 | 13.95 / 3.50 / 0.88 | 0.870 / 0.868 / 0.812 | 0.832 / 0.856 / 0.651 | 0.887 / 0.890 / 0.888 | 23.6 / 7.4 / 3.5 (OV INT8) |
+| unext | 0.56 | 0.843 | 0.821 | 0.890 | 4.0 (OV INT8, nhưng hỏng Dice) / 4.6 (OV FP32) |
+| egeunet | 0.07 | 0.756 | 0.605 | 0.891 | 4.7 (ORT FP32) |
+| nnU-Net 2d (250 ep, TTA) | 14.8 | 0.897 | 0.873 | **0.903** | 105 (ORT FP32, không TTA) |
+
+**Quan sát chính (động lực cho RQ1–RQ4):**
+- Model nhẹ có encoder pretrain **bằng hoặc hơn nnU-Net** trên polyp, nhanh hơn khoảng 28 lần (cùng dữ liệu, 256²,
+  nnU-Net chỉ 250 epoch, train từ đầu). Trên ISIC, nnU-Net hơn 0.004.
+- **GMACs ≠ latency** (RQ1): EGE-UNet ít hơn smp_mbv2 20 lần về GMACs nhưng chậm hơn (4.7 so với 3.7 ms); UNeXt
+  tương tự. Các op nhỏ (LayerNorm/MLP/reshape) bị giới hạn bởi bộ nhớ.
+- **INT8 phụ thuộc cặp (kiến trúc, runtime)** (RQ2): UNeXt hỏng với OpenVINO INT8 (0.84 → 0.28), EGE-UNet hỏng
+  với LiteRT INT8 (0.76 → 0.22), MobileNetV4 tụt 0.07–0.12 với ORT INT8 nhưng ổn với OV/LiteRT. CNN thuần
+  (UNet, ResNet, MobileNetV2) mất ≤ 0.01. UNeXt không xuất được LiteRT INT8 (`tfl.pad` same-scale constraint).
+- **Runtime và số luồng quan trọng ngang kiến trúc**: OV INT8 nhanh khoảng 2 lần OV FP32 và 3 lần ORT FP32 với CNN;
+  ORT INT8 với 24 luồng chậm hơn 4 luồng (oversubscription). Số luồng phải là tham số theo từng thiết bị.
+- ISIC dễ (mọi model trong khoảng 0.887–0.899, kể cả model 0.07 GMACs), polyp khó (model nhỏ tụt tới 0.28 Dice).
+  Kiến trúc tối ưu phụ thuộc dataset.
+- PC này quá nhanh (mọi model nhẹ < 6 ms) để phân biệt model. Số đo trên thiết bị yếu là bắt buộc.
 - Split U-Net "ngây thơ" phải gửi 0.6–1.5 MB feature (do skip connection), so với khoảng 12 KB nếu gửi ảnh JPEG.
   Vì vậy split chỉ có lợi nếu kiến trúc được thiết kế cho việc đó (RQ4).
 
@@ -64,11 +90,23 @@ Dice-latency đo thật** trên thiết bị thật.
 
 ### Phase 1: Chiến dịch đo trên thiết bị (1–2 tuần, cần mượn thiết bị ở lab)
 Chi tiết thao tác xem `.github/DEVICES.md`.
-- Thiết bị mục tiêu, ưu tiên theo thứ tự: Raspberry Pi 5 (và Pi 4 nếu có), laptop CPU Intel đời cũ (i5 gen 8–10),
-  PC này (Ryzen 9 9900X, làm cận trên của CPU), 1–2 điện thoại Android (tầm trung + cao cấp), Jetson (nếu có).
+- Thiết bị mục tiêu, ưu tiên theo thứ tự: Raspberry Pi 5 (và Pi 4 nếu có), laptop MSI (Linux) của mình (CPU laptop;
+  thêm GPU rời nếu có), laptop CPU Intel đời cũ (i5 gen 8–10), PC này (Ryzen 9 9900X, làm cận trên của CPU),
+  1–2 điện thoại Android (tầm trung + cao cấp), Jetson (nếu có). iPhone ngoài phạm vi (cần Mac + Xcode để đo Core ML).
 - Đo: p50/p90 latency (1 thread / tất cả nhân), E2E kể cả pre/post, RSS, Dice *trên chính thiết bị*,
   sustained 120 s (throttling nhiệt), offload/split qua WiFi thật và `netem`.
 - Sản phẩm: `results/REPORT.md` với bảng và Pareto plots. Đủ để viết phần benchmark/motivation của paper.
+
+**TODO ngày lên lab (bundle đã sẵn ở `deploy/bundle_kvasir.tar.gz`, thao tác xem `.github/DEVICES.md`):**
+- [ ] Laptop MSI (Linux): `setup_device.sh`, rồi `run_device.sh msi-<cpu>` (cắm sạc, chế độ Performance).
+      Nếu có GPU rời, chạy thêm `edge.server` trên máy này để làm server offload.
+- [ ] Raspberry Pi 5 (và Pi 4 nếu có): `run_device.sh pi5`, ghi lại có tản nhiệt không và `vcgencmd get_throttled`.
+- [ ] Laptop/PC Intel đời cũ (Windows hoặc Linux) ở lab: ORT + OpenVINO.
+- [ ] 1–2 điện thoại Android: Termux (CPU) và `benchmark_model` qua adb (GPU/NNAPI delegate) cho `tfl_*.tflite`.
+- [ ] Offload/split: server (PC này hoặc laptop MSI) + client (Pi/điện thoại) qua WiFi lab, hotspot 4G, và `netem`
+      (`lan_1g`, `wifi_busy`, `4g`, `3g`, `rural_poor`).
+- [ ] Copy `results/` của từng thiết bị về `results/` của repo, chạy `python -m edgeseg.report`, rồi commit.
+- [ ] (Tuỳ chọn) Bundle ISIC (`bash scripts/make_bundle.sh isic2018`) nếu còn thời gian trên Pi.
 
 ### Phase 2: Search space và supernet (3–4 tuần)
 - Không gian tìm kiếm theo từng stage: số block, độ rộng, kernel 3/5/7 depthwise, expand ratio, và attention có/không

@@ -48,3 +48,4 @@ for gt, i in zip(masks, ids):
 r = {'model': 'nnunet_2d', 'dataset': '$DS', 'epochs': $EP, 'test': m.result()}
 json.dump(r, open('nnunet_data/results_$DS.json', 'w'), indent=1); print(r)
 EOF
+$PY scripts/nnunet_onnx.py $DS $ID $EP

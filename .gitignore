@@ -14,7 +14,6 @@ token.txt
 *per
 /architecture_reports
 /feature_map_visualizations
-/results
 *inference_results
 *compare_outputs*
 check.sh
@@ -44,4 +43,3 @@ res.txt
 /third_party/
 /deploy/
 /nnunet_data/
-/results/

@@ -23,6 +23,66 @@ def parse_model_path(p):
     return parts[-3], parts[-2], VARIANT.get(parts[-1], parts[-1])  # dataset, model, variant
 
 
+# fixed categorical order (validated palette), lightest -> heaviest model; nnU-Net = neutral reference
+COLORS = {'egeunet': '#257de0', 'unext': '#f47230', 'unet8': '#00b894', 'smp_mnv4s': '#f2a600',
+          'smp_mbv2': '#ee7fac', 'unet16': '#008a17', 'smp_r34': '#6a4ce2', 'unet32': '#ec4647', 'nnunet_2d': '#666666'}
+MARKER = {'ort': 'o', 'ov': 's', 'tfl': '^'}
+
+
+def pareto_plot(dev, d, t, pts, floor=0.5):
+    """pts: (latency_ms, dice, model, variant). FP = hollow, INT8 = filled; marker = runtime.
+    Points below `floor` (INT8 collapses) are listed in a note instead of squashing the axis."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    pts = [p for p in pts if p[3] != 'ov-fp16']  # identical to ov-fp32 on x86 CPUs
+    ok = [p for p in pts if p[1] >= floor]
+    bad = sorted([p for p in pts if p[1] < floor], key=lambda p: p[1])
+    front, best = [], -1
+    for p in sorted(ok):
+        if p[1] > best:
+            front.append(p); best = p[1]
+    fig, ax = plt.subplots(figsize=(8, 5.2))
+    ax.step([p[0] for p in front], [p[1] for p in front], where='post', color='#191919', lw=1, ls='--', zorder=1)
+    for x, y, m, v in ok:
+        c = COLORS.get(m, '#999999'); int8 = v.endswith('int8')
+        ax.scatter(x, y, s=46, marker=MARKER[v.split('-')[0]], facecolors=c if int8 else 'white',
+                   edgecolors=c, linewidths=1.6, zorder=3)
+    for i, (x, y, m, v) in enumerate(front):  # alternate above/below: front points share nearly equal Dice
+        ax.annotate(f'{m} · {v}', (x, y), xytext=(6, 7 if i % 2 else -13), textcoords='offset points', fontsize=7.5, color='#191919')
+    if bad:
+        ax.text(0.99, 0.02, 'INT8 collapses (Dice < %.1f, not shown):\n' % floor +
+                '\n'.join(f'{m} · {v}: {y:.2f}' for _, y, m, v in bad),
+                transform=ax.transAxes, ha='right', va='bottom', fontsize=7.5, color='#666666')
+    ax.set_xscale('log')
+    ax.set_ylim(top=max(p[1] for p in ok) + 0.012)
+    ax.set_xlabel('latency p50, batch 1 (ms, log scale)', color='#666666')
+    ax.set_ylabel('test Dice (mean per image)', color='#666666')
+    ax.set_title(f'{d} on {dev}, {t} thread(s)', loc='left', fontsize=11, color='#191919')
+    ax.grid(True, which='major', color='#e6e6e6', lw=0.6); ax.set_axisbelow(True)
+    for sp in ('top', 'right'):
+        ax.spines[sp].set_visible(False)
+    for sp in ('left', 'bottom'):
+        ax.spines[sp].set_color('#bbbbbb')
+    ax.tick_params(colors='#666666', labelsize=8)
+    models = [m for m in COLORS if any(p[2] == m for p in pts)]
+    h1 = [Line2D([], [], marker='o', ls='', color=COLORS[m], markersize=7, label=m) for m in models]
+    h2 = [Line2D([], [], marker=MARKER[r], ls='', mfc='white', mec='#191919', markersize=7, label=n)
+          for r, n in (('ort', 'ONNX Runtime'), ('ov', 'OpenVINO'), ('tfl', 'LiteRT'))]
+    h2 += [Line2D([], [], marker='o', ls='', mfc='white', mec='#191919', markersize=7, label='FP32/FP16 (hollow)'),
+           Line2D([], [], marker='o', ls='', mfc='#191919', mec='#191919', markersize=7, label='INT8 (filled)'),
+           Line2D([], [], color='#191919', ls='--', lw=1, label='Pareto front')]
+    l1 = ax.legend(handles=h1, title='model', fontsize=7.5, title_fontsize=8, frameon=False,
+                   loc='upper left', bbox_to_anchor=(1.01, 1))
+    ax.add_artist(l1)
+    ax.legend(handles=h2, title='runtime / precision', fontsize=7.5, title_fontsize=8, frameon=False,
+              loc='lower left', bbox_to_anchor=(1.01, 0))
+    path = f'results/pareto_{dev}_{d}_t{t}.png'
+    fig.tight_layout(); fig.savefig(path, dpi=160); plt.close(fig)
+    return os.path.basename(path)
+
+
 def main():
     os.makedirs('results', exist_ok=True)
     out = ['# Results\n']
@@ -55,6 +115,7 @@ def main():
         for r in jl(f):
             d, m, v = parse_model_path(r['model'])
             dep[(d, m, f'{v}@{dev}')] = r['dice']
+            dep.setdefault((d, m, v), r['dice'])  # e.g. TFLite, evaluated only outside deploy.py
     if dep:
         variants = sorted({k[2] for k in dep})
         out.append('\n## 2. Dice after export / quantisation (test split, batch 1)\n')
@@ -87,7 +148,7 @@ def main():
                 for t in thr:
                     key = (d, m, v.split('@')[0])
                     if (d, m, v, t) in rows and key in dep:
-                        pareto_pts[(dev, d, t)].append((rows[(d, m, v, t)]['p50_ms'], dep[key], f'{m}/{v}'))
+                        pareto_pts[(dev, d, t)].append((rows[(d, m, v, t)]['p50_ms'], dep[key], m, v))
 
     # 4. offloading
     offl = [r for f in glob.glob('results/offload_*.jsonl') for r in jl(f)]
@@ -103,24 +164,8 @@ def main():
 
     # Pareto plots
     try:
-        import matplotlib
-        matplotlib.use('Agg')
-        import matplotlib.pyplot as plt
-        for (dev, d, t), pts in pareto_pts.items():
-            fig, ax = plt.subplots(figsize=(7, 5))
-            for x, y, lab in pts:
-                ax.scatter(x, y, s=18)
-                ax.annotate(lab, (x, y), fontsize=6)
-            front, best = [], -1
-            for x, y, _ in sorted(pts):
-                if y > best:
-                    front.append((x, y)); best = y
-            ax.plot(*zip(*front), 'k--', lw=0.8, label='Pareto front')
-            ax.set_xscale('log'); ax.set_xlabel('latency p50 (ms, log)'); ax.set_ylabel('test Dice')
-            ax.set_title(f'{d} on {dev}, {t} threads'); ax.legend()
-            p = f'results/pareto_{dev}_{d}_t{t}.png'
-            fig.tight_layout(); fig.savefig(p, dpi=150); plt.close(fig)
-            out.append(f'\n![{p}]({os.path.basename(p)})')
+        for (dev, d, t), pts in sorted(pareto_pts.items()):
+            out.append(f'\n![{dev} {d} t{t}]({pareto_plot(dev, d, t, pts)})')
     except ImportError:
         pass
 
