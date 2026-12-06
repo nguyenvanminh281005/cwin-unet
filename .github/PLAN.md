@@ -98,8 +98,8 @@ Chi tiết thao tác xem `.github/DEVICES.md`.
 - Sản phẩm: `results/REPORT.md` với bảng và Pareto plots. Đủ để viết phần benchmark/motivation của paper.
 
 **TODO ngày lên lab (bundle đã sẵn ở `deploy/bundle_kvasir.tar.gz`, thao tác xem `.github/DEVICES.md`):**
-- [ ] Laptop MSI (Linux): `setup_device.sh`, rồi `run_device.sh msi-<cpu>` (cắm sạc, chế độ Performance).
-      Nếu có GPU rời, chạy thêm `edge.server` trên máy này để làm server offload.
+- [x] Laptop MSI (Linux, i5-13420H, governor performance, cắm sạc): `run_device.sh msi-i5-13420h` (2026-12-06,
+      chỉ CPU). GPU rời RTX 4050 để dành làm server offload (`edge.server`) khi đo RQ4.
 - [ ] Raspberry Pi 5 (và Pi 4 nếu có): `run_device.sh pi5`, ghi lại có tản nhiệt không và `vcgencmd get_throttled`.
 - [ ] Laptop/PC Intel đời cũ (Windows hoặc Linux) ở lab: ORT + OpenVINO.
 - [ ] 1–2 điện thoại Android: Termux (CPU) và `benchmark_model` qua adb (GPU/NNAPI delegate) cho `tfl_*.tflite`.
