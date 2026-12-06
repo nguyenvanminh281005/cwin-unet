@@ -14,7 +14,6 @@ token.txt
 *per
 /architecture_reports
 /feature_map_visualizations
-/results
 *inference_results
 *compare_outputs*
 check.sh
@@ -38,3 +37,9 @@ res.txt
 
 *old_scripts/
 *ref/
+# edge pipeline
+/cache/
+/runs/
+/third_party/
+/deploy/
+/nnunet_data/

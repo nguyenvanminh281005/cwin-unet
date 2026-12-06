@@ -1,1 +1,0 @@
-đừng tự tiện tạo file mới để hướng dẫn cho tôi
